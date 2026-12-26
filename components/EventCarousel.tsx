@@ -1,5 +1,6 @@
 "use client";
 
+import NextImage from "next/image";
 import { useEffect, useState, useCallback } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 
@@ -13,7 +14,7 @@ interface Banner {
   is_active: boolean;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 
 // Fallback banners jika API belum ada data
 const FALLBACK_BANNERS: Banner[] = [
@@ -40,7 +41,8 @@ export default function EventCarousel() {
           next: { revalidate: 60 },
         });
         const json = await res.json();
-        const data: Banner[] = json?.data || [];
+        if (!res.ok || !json?.success || !Array.isArray(json.data)) throw new Error();
+        const data: Banner[] = json.data.filter((b: Banner) => b && (!b.link_url || /^(?:https?:\/\/|\/(?![\/\\]))/i.test(b.link_url)));
         setBanners(data.length > 0 ? data : FALLBACK_BANNERS);
       } catch {
         setBanners(FALLBACK_BANNERS);
@@ -80,7 +82,7 @@ export default function EventCarousel() {
       <div className="relative w-full aspect-[4/1]">
         {/* Background Image */}
         {banner.image_url ? (
-          <img
+          <NextImage unoptimized width={960} height={480}
             src={banner.image_url}
             alt={banner.title}
             className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700"

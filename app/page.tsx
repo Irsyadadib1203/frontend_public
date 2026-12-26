@@ -1,13 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { motion } from 'framer-motion';
-import { Gamepad2, Zap, Sparkles, Search, Layers, RefreshCw, AlertCircle } from 'lucide-react';
+import { Gamepad2, Zap, Search, Layers, RefreshCw, AlertCircle } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import EventCarousel from '@/components/EventCarousel';
 import GameCard from '@/components/GameCard';
-import { fetchPublicGames } from '@/lib/api';
+import { fetchPublicGames, fetchRecentTransactions } from '@/lib/api';
 import { Game, GameCategory } from '@/types';
 
 // Focused strictly on Games & Voucher Game
@@ -16,6 +15,33 @@ const CATEGORIES: { label: string; value: GameCategory | 'Semua' }[] = [
   { label: 'Mobile Games', value: 'Games' },
   { label: 'Voucher Game', value: 'Voucher' },
 ];
+
+function RecentOrders() {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof fetchRecentTransactions>>>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetchRecentTransactions().then(items => {
+      if (active) setRows(items.slice(0, 5));
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, []);
+  if (failed) return <p role="status" className="mt-6 text-sm text-muted-foreground">Transaksi terbaru belum dapat dimuat.</p>;
+  if (!rows.length) return null;
+  return (
+    <section aria-label="Transaksi terbaru" className="mt-10">
+      <h2 className="font-gaming text-base font-bold mb-3">Transaksi Terbaru</h2>
+      <ul className="divide-y divide-border rounded-xl border border-border bg-card/40 px-4 text-sm">
+        {rows.map((row, i) => (
+          <li key={i} className="flex items-center justify-between gap-4 py-3">
+            <span>{row.game_name} · {row.nominal_name}</span>
+            <span className="text-emerald-400">Berhasil</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export default function HomePage() {
   const [games, setGames] = useState<Game[]>([]);
@@ -30,7 +56,7 @@ export default function HomePage() {
     try {
       const data = await fetchPublicGames();
       setGames(data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to load games:', err);
       setError('Gagal memuat katalog produk. Pastikan server Golang backend sudah berjalan.');
     } finally {
@@ -223,11 +249,12 @@ export default function HomePage() {
                 <Gamepad2 className="h-12 w-12 text-muted-foreground mx-auto opacity-50" />
                 <h3 className="font-gaming text-base font-bold text-foreground">Produk Tidak Ditemukan</h3>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  Maaf, produk dengan kata kunci "{searchQuery}" tidak ditemukan.
+                  Maaf, produk dengan kata kunci &quot;{searchQuery}&quot; tidak ditemukan.
                 </p>
               </div>
             )}
 
+            <RecentOrders />
           </div>
         </section>
 

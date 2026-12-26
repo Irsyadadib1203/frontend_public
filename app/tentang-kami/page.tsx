@@ -1,3 +1,4 @@
+import { supportUrl } from '@/lib/support';
 import type { Metadata } from "next";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -122,14 +123,14 @@ export default function TentangKamiPage() {
           <section className="bg-card/80 border border-border/60 rounded-2xl p-6 md:p-8">
             <h2 className="font-gaming text-sm font-bold text-foreground mb-4">Hubungi Kami</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-muted-foreground">
-              <a
-                href="https://wa.me/6281234567890"
+              {supportUrl && <a
+                href={supportUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 hover:text-primary transition-colors"
               >
-                <MessageCircle className="h-4 w-4" /> WhatsApp CS: +62 812-3456-7890
-              </a>
+                <MessageCircle className="h-4 w-4" /> WhatsApp CS
+              </a>}
               <a
                 href="mailto:support@topupstore.com"
                 className="flex items-center gap-2 hover:text-primary transition-colors"

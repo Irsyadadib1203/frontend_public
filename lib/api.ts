@@ -11,7 +11,7 @@ import {
   CreateOrderPayload
 } from '@/types';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 // Safe Token Storage Helper
 export function getToken(): string | null {
@@ -76,11 +76,11 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
     }
 
     return json;
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error(`[API Error] ${endpoint}:`, err);
     return {
       success: false,
-      message: err.message || 'Koneksi ke server gagal. Pastikan backend server Golang berjalan.',
+      message: err instanceof Error ? err.message : 'Koneksi ke server gagal. Pastikan backend server Golang berjalan.',
     };
   }
 }
@@ -89,9 +89,10 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
    PUBLIC ENDPOINTS
    ============================================================================ */
 
-export async function fetchPublicGames(): Promise<Game[]> {
-  const res = await fetchAPI<Game[]>('/games');
-  return res.success && Array.isArray(res.data) ? res.data : [];
+export async function fetchPublicGames(withPrices = false): Promise<Game[]> {
+  const res = await fetchAPI<Game[]>(withPrices ? '/games?include=nominals' : '/games');
+  if (!res.success || !Array.isArray(res.data)) throw new Error(res.message || "Gagal memuat data");
+  return res.data;
 }
 
 export async function fetchGameBySlug(slug: string): Promise<Game | null> {
@@ -102,7 +103,8 @@ export async function fetchGameBySlug(slug: string): Promise<Game | null> {
 
 export async function fetchNominalsByGame(gameId: number): Promise<Nominal[]> {
   const res = await fetchAPI<Nominal[]>(`/games/id/${gameId}/nominals`);
-  return res.success && Array.isArray(res.data) ? res.data : [];
+  if (!res.success || !Array.isArray(res.data)) throw new Error(res.message || "Gagal memuat data");
+  return res.data;
 }
 
 export async function checkNickname(
@@ -116,13 +118,13 @@ export async function checkNickname(
     server_id: serverId ? sanitizeInput(serverId) : '',
   };
 
-  const res = await fetchAPI<CheckNicknameResponse | { nickname?: string }>('/games/check-nickname', {
+  const res = await fetchAPI<CheckNicknameResponse | { nickname?: string; data?: string }>('/games/check-nickname', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 
   if (res.success && res.data) {
-    const nick = (res.data as any).nickname || (res.data as any).data || '';
+    const nick = res.data.nickname || ('data' in res.data && res.data.data) || '';
     return { success: true, nickname: nick };
   }
 
@@ -134,11 +136,15 @@ export async function checkNickname(
 
 export async function fetchPaymentMethods(): Promise<PaymentMethod[]> {
   const res = await fetchAPI<PaymentMethod[]>('/payment-methods');
-  return res.success && Array.isArray(res.data) ? res.data : [];
+  if (!res.success || !Array.isArray(res.data)) throw new Error(res.message || "Gagal memuat data");
+  return res.data;
 }
 
-export async function fetchRecentTransactions(): Promise<any[]> {
-  return [];
+type RecentTransaction = Pick<Transaction, "status" | "customer_id" | "created_at"> & { game_name: string; nominal_name: string };
+export async function fetchRecentTransactions(): Promise<RecentTransaction[]> {
+  const res = await fetchAPI<RecentTransaction[]>('/transactions/recent?limit=5');
+  if (!res.success || !Array.isArray(res.data)) throw new Error(res.message || 'Gagal memuat transaksi terbaru');
+  return res.data.filter(item => item?.status === 'success' && typeof item.game_name === 'string' && typeof item.nominal_name === 'string');
 }
 
 export async function fetchTransactionByInvoice(invoice: string): Promise<Transaction | null> {
@@ -147,7 +153,8 @@ export async function fetchTransactionByInvoice(invoice: string): Promise<Transa
   return res.success && res.data ? res.data : null;
 }
 
-export async function createTransactionOrder(payload: CreateOrderPayload): Promise<StandardResponse<Transaction>> {
+// Persist only a random attempt ID and a hash. Never store the target or contact details.
+export async function createTransactionOrder(payload: CreateOrderPayload, owner: number | null): Promise<StandardResponse<Transaction>> {
   const safePayload = {
     ...payload,
     customer_id: sanitizeInput(payload.customer_id),
@@ -157,10 +164,26 @@ export async function createTransactionOrder(payload: CreateOrderPayload): Promi
     nickname: payload.nickname ? sanitizeInput(payload.nickname) : '',
   };
 
-  return fetchAPI<Transaction>('/transactions', {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([owner, safePayload])));
+  const slot = 'irx:checkout:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  const getKey = () => {
+    const existing = localStorage.getItem(slot);
+    if (existing) return existing;
+    const key = crypto.randomUUID();
+    localStorage.setItem(slot, key);
+    return key;
+  };
+  const requestKey = navigator.locks ? await navigator.locks.request(slot, getKey) : getKey();
+  const result = await fetchAPI<Transaction>('/transactions', {
     method: 'POST',
+    headers: { 'Idempotency-Key': requestKey },
     body: JSON.stringify(safePayload),
+    signal: AbortSignal.timeout(30000),
   });
+  if (result.success && result.data?.invoice_number && localStorage.getItem(slot) === requestKey) {
+    localStorage.removeItem(slot);
+  }
+  return result;
 }
 
 /* ============================================================================
@@ -194,8 +217,8 @@ export async function fetchUserProfile(): Promise<User | null> {
   return res.success && res.data ? res.data : null;
 }
 
-export async function generateAPIKey(webhookUrl?: string): Promise<StandardResponse<string>> {
-  return fetchAPI<string>('/auth/api-key', {
+export async function generateAPIKey(webhookUrl?: string): Promise<StandardResponse<{key:string;secret:string}>> {
+  return fetchAPI<{key:string;secret:string}>('/auth/api-key', {
     method: 'POST',
     body: JSON.stringify({ webhook_url: webhookUrl ? sanitizeInput(webhookUrl) : '' }),
   });
@@ -211,7 +234,7 @@ export async function fetchUserTransactions(page = 1, limit = 20): Promise<{ ite
     const total = res.meta?.total || res.data.length;
     return { items: res.data, total };
   }
-  return { items: [], total: 0 };
+  throw new Error(res.message || "Riwayat tidak dapat dimuat");
 }
 
 export async function createMemberDeposit(amount: number, paymentMethod: string): Promise<StandardResponse<Deposit>> {
@@ -230,7 +253,7 @@ export async function fetchUserDeposits(page = 1, limit = 20): Promise<{ items: 
     const total = res.meta?.total || res.data.length;
     return { items: res.data, total };
   }
-  return { items: [], total: 0 };
+  throw new Error(res.message || "Riwayat tidak dapat dimuat");
 }
 
 export async function fetchUserMutations(page = 1, limit = 20): Promise<{ items: BalanceMutation[]; total: number }> {
@@ -239,5 +262,5 @@ export async function fetchUserMutations(page = 1, limit = 20): Promise<{ items:
     const total = res.meta?.total || res.data.length;
     return { items: res.data, total };
   }
-  return { items: [], total: 0 };
+  throw new Error(res.message || "Riwayat tidak dapat dimuat");
 }

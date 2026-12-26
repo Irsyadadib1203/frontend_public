@@ -1,5 +1,6 @@
 "use client";
 
+import { supportUrl } from '@/lib/support';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -10,10 +11,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
-  AlertCircle,
   Copy,
   Check,
-  QrCode,
   ExternalLink,
   Building2,
   Headphones
@@ -32,21 +31,27 @@ interface ManualBank {
   accountName: string;
 }
 
-const MANUAL_BANKS: ManualBank[] = [
-  { code: 'MANUAL_BCA', name: 'Bank BCA', accountNo: '8831234567', accountName: 'TOPUP GAME INDONESIA' },
-  { code: 'MANUAL_BRI', name: 'Bank BRI', accountNo: '012301000123501', accountName: 'TOPUP GAME INDONESIA' },
-  { code: 'MANUAL_MANDIRI', name: 'Bank Mandiri', accountNo: '1370012345678', accountName: 'TOPUP GAME INDONESIA' },
-  { code: 'MANUAL_SEABANK', name: 'SeaBank', accountNo: '901234567890', accountName: 'TOPUP GAME INDONESIA' },
-];
+function configuredBanks(): ManualBank[] {
+  try {
+    const rows: unknown = JSON.parse(process.env.NEXT_PUBLIC_VERIFIED_BANKS || '[]');
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((row): row is ManualBank => row && typeof row.code === 'string'
+      && /^MANUAL_[A-Z0-9_]+$/.test(row.code) && typeof row.name === 'string'
+      && typeof row.accountNo === 'string' && /^[0-9]+$/.test(row.accountNo)
+      && typeof row.accountName === 'string' && row.accountName.trim().length > 0);
+  } catch { return []; }
+}
+const MANUAL_BANKS = configuredBanks();
 
 export default function DepositMemberPage() {
   const router = useRouter();
+  const [loadError, setLoadError] = useState(false);
   const { user, loading: authLoading, refreshUser } = useAuth();
 
   const [mode, setMode] = useState<'instant' | 'manual'>('instant');
   const [amount, setAmount] = useState<string>('50000');
   const [selectedInstantMethod, setSelectedInstantMethod] = useState<string>('QRIS');
-  const [selectedManualBank, setSelectedManualBank] = useState<string>('MANUAL_BCA');
+  const [selectedManualBank, setSelectedManualBank] = useState<string>(MANUAL_BANKS[0]?.code || '');
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [activeDeposit, setActiveDeposit] = useState<Deposit | null>(null);
@@ -58,8 +63,9 @@ export default function DepositMemberPage() {
 
   const QUICK_AMOUNTS = [20000, 50000, 100000, 250000, 500000, 1000000];
 
-  const loadData = async () => {
+  const loadData = React.useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const [pmData, depData] = await Promise.all([
         fetchPaymentMethods(),
@@ -67,22 +73,19 @@ export default function DepositMemberPage() {
       ]);
       const validInstantMethods = pmData.filter((pm) => pm.is_active && pm.code !== 'SALDO');
       setPaymentMethods(validInstantMethods);
-      if (validInstantMethods.length > 0 && !validInstantMethods.some(pm => pm.code === selectedInstantMethod)) {
-        setSelectedInstantMethod(validInstantMethods[0].code);
-      }
+      setSelectedInstantMethod(current => validInstantMethods.some(pm => pm.code === current) ? current : validInstantMethods[0]?.code || "");
       setDeposits(depData.items);
 
       // Cek apakah ada deposit pending yang sedang aktif
       const pendingDep = depData.items.find((d) => d.status === 'pending');
-      if (pendingDep && !activeDeposit) {
-        setActiveDeposit(pendingDep);
-      }
+      if (pendingDep) setActiveDeposit(current => current ?? pendingDep);
     } catch (err) {
+      setLoadError(true);
       console.error(err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -92,7 +95,7 @@ export default function DepositMemberPage() {
     if (user) {
       loadData();
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading, router, loadData]);
 
   // Realtime Polling saat activeDeposit pending
   useEffect(() => {
@@ -201,11 +204,12 @@ export default function DepositMemberPage() {
 
   if (authLoading || !user) return null;
 
-  const currentManualBank = MANUAL_BANKS.find((b) => b.code === selectedManualBank) || MANUAL_BANKS[0];
+  const currentManualBank = MANUAL_BANKS.find((b) => b.code === (activeDeposit?.payment_method || selectedManualBank));
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-primary selection:text-primary-foreground">
       <Navbar />
+      {loadError && <p role="alert" className="pt-24 text-center text-rose-400">Riwayat gagal dimuat. Silakan coba lagi.</p>}
 
       <main className="flex-1 pt-24 pb-16">
         <div className="container mx-auto px-4 max-w-5xl">
@@ -297,7 +301,10 @@ export default function DepositMemberPage() {
                   </div>
 
                   {/* Manual Transfer Destination Info */}
-                  {activeDeposit.payment_type === 'manual' && (
+                  {activeDeposit.payment_type === 'instant' && activeDeposit.notes && (
+                    <p role="status" className="text-sm text-amber-500">{activeDeposit.notes}</p>
+                  )}
+                  {activeDeposit.payment_type === 'manual' && currentManualBank && (
                     <div className="bg-muted/40 p-4 rounded-2xl border border-border/60 space-y-2">
                       <span className="text-[11px] text-muted-foreground block font-mono">REKENING TUJUAN TRANSFER:</span>
                       <div className="flex items-center justify-between">
@@ -315,14 +322,14 @@ export default function DepositMemberPage() {
                       </div>
 
                       <div className="pt-2">
-                        <a
-                          href={`https://wa.me/6281234567890?text=Halo%20Admin,%20saya%20sudah%20transfer%20deposit%20dengan%20nomor%20invoice%20${activeDeposit.invoice_number}%20sebesar%20${formatRupiah(activeDeposit.total_amount)}`}
+                        {supportUrl && <a
+                          href={supportUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 py-2 rounded-xl border border-emerald-500/30 transition-all"
                         >
                           <Headphones className="h-3.5 w-3.5" /> Konfirmasi Transfer via WhatsApp
-                        </a>
+                        </a>}
                       </div>
                     </div>
                   )}
@@ -361,7 +368,7 @@ export default function DepositMemberPage() {
                     </div>
                   ) : null}
 
-                  {activeDeposit.checkout_url ? (
+                  {activeDeposit.checkout_url && /^https?:\/\//i.test(activeDeposit.checkout_url) ? (
                     <a
                       href={activeDeposit.checkout_url}
                       target="_blank"
@@ -411,6 +418,7 @@ export default function DepositMemberPage() {
 
                 <button
                   type="button"
+                  disabled={!MANUAL_BANKS.length}
                   onClick={() => setMode('manual')}
                   className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
                     mode === 'manual'
@@ -419,7 +427,7 @@ export default function DepositMemberPage() {
                   }`}
                 >
                   <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  <span> Bebas Biaya (Manual)</span>
+                  <span>{MANUAL_BANKS.length ? 'Bebas Biaya (Manual)' : 'Transfer manual tidak tersedia'}</span>
                 </button>
               </div>
 

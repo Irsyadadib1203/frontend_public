@@ -4,12 +4,12 @@ export type TransactionStatus = 'pending' | 'processing' | 'success' | 'failed' 
 
 export type UserTier = 'public' | 'member' | 'vip' | 'reseller';
 
-export interface StandardResponse<T = any> {
+export interface StandardResponse<T = unknown> {
   success: boolean;
   message: string;
   data?: T;
-  meta?: any;
-  errors?: any;
+  meta?: { total?: number; page?: number; limit?: number };
+  errors?: unknown;
 }
 
 export interface GameProvider {
@@ -53,6 +53,7 @@ export interface Game {
   has_zone_id: boolean;
   user_id_label: string;
   zone_id_label: string;
+  nickname_lookup_disabled?: boolean;
   nickname_check_code?: string;
   nominals?: Nominal[];
   game_providers?: GameProvider[];
@@ -97,6 +98,7 @@ export interface Transaction {
   payment_method: string;
   payment_reference?: string;
   payment_verified_at?: string;
+  payment_review?: boolean;
   checkout_url?: string;
   qr_url?: string;
   payment_instructions?: string;

@@ -4,19 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  User,
   Wallet,
   Receipt,
   Key,
-  LogOut,
-  ShieldCheck,
-  Zap,
   ArrowRight,
   RefreshCw,
   PlusCircle,
-  Clock,
-  CheckCircle2,
-  AlertCircle
 } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
@@ -26,7 +19,8 @@ import { Transaction, Deposit } from '@/types';
 
 export default function MemberDashboardPage() {
   const router = useRouter();
-  const { user, loading: authLoading, logout, refreshUser } = useAuth();
+  const [loadError, setLoadError] = useState(false);
+  const { user, loading: authLoading } = useAuth();
 
   const [recentTx, setRecentTx] = useState<Transaction[]>([]);
   const [recentDeposits, setRecentDeposits] = useState<Deposit[]>([]);
@@ -42,6 +36,7 @@ export default function MemberDashboardPage() {
       async function loadMemberData() {
         setLoadingData(true);
         try {
+      setLoadError(false);
           const [txData, depData] = await Promise.all([
             fetchUserTransactions(1, 5),
             fetchUserDeposits(1, 5),
@@ -49,6 +44,7 @@ export default function MemberDashboardPage() {
           setRecentTx(txData.items);
           setRecentDeposits(depData.items);
         } catch (err) {
+      setLoadError(true);
           console.error('Failed loading member data:', err);
         } finally {
           setLoadingData(false);
@@ -74,6 +70,7 @@ export default function MemberDashboardPage() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-primary selection:text-primary-foreground">
       <Navbar />
+      {loadError && <p role="alert" className="pt-24 text-center text-rose-400">Riwayat gagal dimuat. Silakan coba lagi.</p>}
 
       <main className="flex-1 pt-24 pb-16">
         <div className="container mx-auto px-4">

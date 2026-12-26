@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import React, { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -204,7 +205,7 @@ export default function GameDetailPage() {
   };
 
   // Price calculations based on User Tier & Payment Fee
-  const getItemPrice = (nominal: Nominal) => {
+  const getItemPrice = React.useCallback((nominal: Nominal) => {
     if (!user) return nominal.price_public;
     switch (user.tier) {
       case 'vip':
@@ -216,7 +217,7 @@ export default function GameDetailPage() {
       default:
         return nominal.price_public;
     }
-  };
+  }, [user]);
 
   const calculatePaymentFee = () => {
     if (!selectedNominal || !selectedPayment) return 0;
@@ -225,7 +226,7 @@ export default function GameDetailPage() {
     const fixedFee = selectedPayment.fixed_fee ?? 0;
     const percentFee = selectedPayment.percent_fee ?? 0;
 
-    return Math.round(fixedFee + (baseSelling * percentFee) / 100);
+    return Math.round(baseSelling + fixedFee + (baseSelling * percentFee) / 100) - baseSelling;
   };
 
   const calculateTotal = () => {
@@ -245,7 +246,7 @@ export default function GameDetailPage() {
     const basePrice = selectedNominal ? getItemPrice(selectedNominal) : 0;
 
     const categories: Record<string, PaymentMethod[]> = {
-      balance: [
+      balance: paymentMethods.some((pm) => pm.code === 'SALDO' && pm.is_active) ? [
         {
           id: 999,
           code: 'SALDO',
@@ -258,7 +259,7 @@ export default function GameDetailPage() {
           max_amount: 999_999_999,
           is_active: true,
         },
-      ],
+      ] : [],
       qris: [],
       ewallet: [],
       virtual_account: [],
@@ -266,7 +267,7 @@ export default function GameDetailPage() {
     };
 
     paymentMethods.forEach((pm) => {
-      if (!pm.is_active) return;
+      if (!pm.is_active || pm.code === 'SALDO' || String(pm.category) === 'Manual Transfer') return;
 
       // Filter min/max: bandingkan harga dasar nominal dengan batas metode pembayaran
       // (basePrice 0 berarti belum ada nominal dipilih → tampilkan semua)
@@ -297,8 +298,7 @@ export default function GameDetailPage() {
     });
 
     return categories;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentMethods, user, selectedNominal]);
+  }, [paymentMethods, user, selectedNominal, getItemPrice]);
 
   // Reset selectedPayment jika tidak lagi muncul di filter saat nominal berubah
   useEffect(() => {
@@ -365,7 +365,7 @@ export default function GameDetailPage() {
           setNickname(res.nickname);
           setNickValidated(true);
           toast.success(`Nickname terverifikasi: ${res.nickname}`);
-        } catch (_err) {
+        } catch {
           setCheckingNick(false);
           setNickValidated(false);
           toast.error('Gagal memverifikasi ID Game. Silakan coba lagi.');
@@ -392,9 +392,12 @@ export default function GameDetailPage() {
     setShowConfirmModal(true);
   };
 
+  const inFlight = useRef(false);
   const handleConfirmPay = async () => {
     if (!game || !selectedNominal || !selectedPayment) return;
 
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     try {
       const res = await createTransactionOrder({
@@ -406,10 +409,9 @@ export default function GameDetailPage() {
         customer_email: emailInput.trim(),
         nickname: nickname,
         payment_method: selectedPayment.code,
-        user_id: user ? user.id : undefined,
-      });
+      }, user?.id ?? null);
 
-      if (res.success && res.data) {
+      if (res.success && res.data?.invoice_number) {
         toast.success('Pesanan berhasil dibuat!');
         if (refreshUser) {
           refreshUser();
@@ -422,6 +424,7 @@ export default function GameDetailPage() {
     } catch {
       toast.error('Terjadi kesalahan jaringan.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -614,7 +617,8 @@ export default function GameDetailPage() {
                     <button
                       type="button"
                       onClick={handleCheckNickname}
-                      disabled={checkingNick}
+                      title={game.nickname_lookup_disabled ? "Pemeriksaan nama tidak tersedia. Pastikan ID dan server benar." : undefined}
+                      disabled={checkingNick || (game.nickname_lookup_disabled && !isValorant)}
                       className="w-full sm:w-auto px-4 py-2 bg-primary/20 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/40 font-bold rounded-xl text-xs transition-all shrink-0"
                     >
                       {isValorant ? 'Verifikasi Riot ID' : 'Cek Nickname'}

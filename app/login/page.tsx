@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Mail, Lock, LogIn, Gamepad2, ArrowRight, RefreshCw, Sparkles } from 'lucide-react';
+import { Mail, Lock, LogIn, Gamepad2, ArrowRight, RefreshCw } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/context/AuthContext';
