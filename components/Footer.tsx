@@ -1,5 +1,6 @@
 "use client";
 
+import { supportUrl } from '@/lib/support';
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -118,15 +119,15 @@ export default function Footer() {
           <div>
             <h5 className="font-gaming text-xs font-bold text-foreground uppercase tracking-wider mb-3">Bantuan & CS</h5>
             <p className="text-xs text-muted-foreground mb-3">Ada kendala transaksi? Hubungi CS kami:</p>
-            <a
-              href="https://wa.me/6281234567890"
+            {supportUrl && <a
+              href={supportUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 text-xs font-bold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-3.5 py-2 rounded-xl transition-all"
             >
               <Headphones className="h-4 w-4" />
               WhatsApp CS 24 Hours
-            </a>
+            </a>}
           </div>
         </div>
 

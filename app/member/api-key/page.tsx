@@ -15,6 +15,7 @@ export default function ResellerApiKeyPage() {
 
   const [webhookUrl, setWebhookUrl] = useState<string>(user?.webhook_url || '');
   const [apiKey, setApiKey] = useState<string>(user?.api_key || '');
+  const [secret, setSecret] = useState("");
   const [copied, setCopied] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -25,7 +26,8 @@ export default function ResellerApiKeyPage() {
     setSubmitting(false);
 
     if (res.success && res.data) {
-      setApiKey(res.data);
+      setApiKey(res.data.key);
+      setSecret(res.data.secret);
       toast.success('API Key berhasil dibuat!');
       refreshUser();
     } else {
@@ -89,6 +91,12 @@ export default function ResellerApiKeyPage() {
                 />
               </div>
 
+              {secret && (
+                <label className="block text-sm">Secret HMAC (simpan sekarang)
+                  <input readOnly type="password" autoComplete="off" value={secret} className="block w-full p-2 font-mono bg-background" />
+                  <button type="button" onClick={() => navigator.clipboard.writeText(secret)}>Salin secret</button>
+                </label>
+              )}
               {apiKey && (
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1.5">API Key Aktif Anda</label>

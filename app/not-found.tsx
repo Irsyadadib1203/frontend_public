@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
 import { Home, AlertTriangle } from "lucide-react";
 
 export default function NotFound() {

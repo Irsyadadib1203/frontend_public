@@ -65,7 +65,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = async (email: string, pass: string) => {
     setLoading(true);
     const res = await loginUser(email, pass);
-    if (res.success && res.data) {
+    if (res.success && res.data?.token && res.data.user) {
       setToken(res.data.token);
       setTokenState(res.data.token);
       setUser(res.data.user);
@@ -79,7 +79,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const register = async (name: string, email: string, pass: string, phone?: string) => {
     setLoading(true);
     const res = await registerUser(name, email, pass, phone);
-    if (res.success && res.data) {
+    if (res.success && res.data?.token && res.data.user) {
       setToken(res.data.token);
       setTokenState(res.data.token);
       setUser(res.data.user);
@@ -91,6 +91,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = () => {
+    const token = getToken();
+    if (token) {
+      const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+      void fetch(api + '/auth/logout', { method: 'POST', keepalive: true,
+        headers: { Authorization: 'Bearer ' + token } }).catch(() => {
+        console.warn('Sesi lokal berakhir, pencabutan sesi server belum terkonfirmasi.');
+      });
+    }
     removeToken();
     setUser(null);
     setTokenState(null);

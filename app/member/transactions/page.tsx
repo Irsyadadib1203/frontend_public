@@ -12,6 +12,7 @@ import { Transaction } from '@/types';
 
 export default function MemberTransactionsPage() {
   const router = useRouter();
+  const [loadError, setLoadError] = useState(false);
   const { user, loading: authLoading } = useAuth();
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -22,10 +23,12 @@ export default function MemberTransactionsPage() {
   const loadData = async (currentPage: number) => {
     setLoading(true);
     try {
+      setLoadError(false);
       const res = await fetchUserTransactions(currentPage, 15);
       setTransactions(res.items);
       setTotal(res.total);
     } catch (err) {
+      setLoadError(true);
       console.error(err);
     } finally {
       setLoading(false);
@@ -51,6 +54,7 @@ export default function MemberTransactionsPage() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-primary selection:text-primary-foreground">
       <Navbar />
+      {loadError && <p role="alert" className="pt-24 text-center text-rose-400">Riwayat gagal dimuat. Silakan coba lagi.</p>}
 
       <main className="flex-1 pt-24 pb-16">
         <div className="container mx-auto px-4 max-w-5xl">
@@ -137,6 +141,13 @@ export default function MemberTransactionsPage() {
                   </tbody>
                 </table>
               </div>
+            )}
+            {total > 15 && (
+              <nav aria-label="Halaman transaksi" className="flex items-center justify-center gap-4 p-4 text-sm">
+                <button disabled={page===1 || loading} onClick={()=>setPage(page-1)}>Sebelumnya</button>
+                <span>{page} / {Math.ceil(total/15)}</span>
+                <button disabled={page*15>=total || loading} onClick={()=>setPage(page+1)}>Berikutnya</button>
+              </nav>
             )}
           </div>
 

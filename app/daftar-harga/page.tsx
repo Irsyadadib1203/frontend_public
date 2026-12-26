@@ -8,6 +8,7 @@ import { fetchPublicGames } from '@/lib/api';
 import { Game, Nominal } from '@/types';
 
 export default function DaftarHargaPage() {
+  const [failed, setFailed] = useState(false);
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -17,9 +18,10 @@ export default function DaftarHargaPage() {
     async function loadData() {
       setLoading(true);
       try {
-        const data = await fetchPublicGames();
+        const data = await fetchPublicGames(true);
         setGames(data);
       } catch (err) {
+        setFailed(true);
         console.error('Failed to load games:', err);
       } finally {
         setLoading(false);
@@ -108,7 +110,7 @@ export default function DaftarHargaPage() {
 
           {/* Price Table */}
           <div className="bg-card/90 border border-border/80 rounded-3xl overflow-hidden shadow-2xl">
-            {loading ? (
+            {failed ? <p role="alert">Daftar harga gagal dimuat. Muat ulang halaman untuk mencoba lagi.</p> : loading ? (
               <div className="py-16 text-center">
                 <RefreshCw className="h-8 w-8 text-primary animate-spin mx-auto mb-2" />
                 <p className="text-xs text-muted-foreground">Memuat daftar harga...</p>

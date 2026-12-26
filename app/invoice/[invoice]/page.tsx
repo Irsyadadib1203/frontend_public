@@ -1,10 +1,9 @@
 "use client";
 
+import { supportUrl } from '@/lib/support';
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
 import {
-  Receipt,
   CheckCircle2,
   Clock,
   AlertCircle,
@@ -40,13 +39,15 @@ export default function InvoicePage() {
   const instructions: { title: string; steps: string[] }[] = React.useMemo(() => {
     if (!transaction?.payment_instructions) return [];
     try {
-      return JSON.parse(transaction.payment_instructions);
+      const rows: unknown = JSON.parse(transaction.payment_instructions);
+      return Array.isArray(rows) ? rows.filter(row => row && typeof row.title === 'string'
+        && Array.isArray(row.steps) && row.steps.every((step: unknown) => typeof step === 'string')) : [];
     } catch {
       return [];
     }
   }, [transaction?.payment_instructions]);
 
-  const loadInvoice = async () => {
+  const loadInvoice = React.useCallback(async () => {
     if (!invoiceNumber) return;
     try {
       const data = await fetchTransactionByInvoice(invoiceNumber);
@@ -58,15 +59,15 @@ export default function InvoicePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [invoiceNumber]);
 
   useEffect(() => {
     loadInvoice();
-  }, [invoiceNumber]);
+  }, [loadInvoice]);
 
   // SSE: Real-time status stream — ganti polling 8s dengan push server langsung
   useEffect(() => {
-    if (!invoiceNumber) return;
+    if (!invoiceNumber || !transaction?.invoice_number || ["success","failed","refunded"].includes(transaction.status)) return;
 
     const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
     const sseUrl = `${API_BASE}/transactions/${invoiceNumber}/stream`;
@@ -79,7 +80,7 @@ export default function InvoicePage() {
     const isFinal = (status?: string) => status ? FINAL_STATUSES.includes(status) : false;
 
     const connectSSE = () => {
-      if (typeof window === 'undefined' || !window.EventSource) {
+      if (typeof window === 'undefined' || !window.EventSource || !/^INV-\d{8}-[A-F0-9]{32}$/.test(invoiceNumber)) {
         // Fallback: browser tidak support SSE, pakai polling biasa
         fallbackInterval = setInterval(loadInvoice, 8000);
         return;
@@ -103,10 +104,11 @@ export default function InvoicePage() {
             // Tutup koneksi SSE jika sudah final
             if (isFinal(msg.payload.status)) {
               es?.close();
+              void loadInvoice();
             }
           } else if (msg.type === 'timeout') {
-            // Server menutup setelah 5 menit — EventSource akan auto-reconnect
-            es?.close();
+            // Keep EventSource open so the browser reconnects after the server closes.
+            return;
           }
         } catch {
           // Ignore parse errors (heartbeat comments, dsb)
@@ -129,7 +131,7 @@ export default function InvoicePage() {
       es?.close();
       if (fallbackInterval) clearInterval(fallbackInterval);
     };
-  }, [invoiceNumber]);
+  }, [invoiceNumber, loadInvoice, transaction?.invoice_number, transaction?.status]);
 
   const copyToClipboard = (text: string, type: 'invoice' | 'ref' | 'sn') => {
     navigator.clipboard.writeText(text);
@@ -263,7 +265,12 @@ export default function InvoicePage() {
             </div>
 
             {/* Payment Instruction (If Pending) */}
-            {transaction.status === 'pending' && (
+            {transaction.status === 'pending' && transaction.payment_review && (
+              <p role="status" className="rounded-xl bg-amber-500/10 p-4 text-sm text-amber-400">
+                Konfirmasi gateway belum diterima. Simpan nomor invoice dan hubungi dukungan sebelum membuat pesanan lain.
+              </p>
+            )}
+            {transaction.status === 'pending' && !transaction.payment_review && (
               <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
@@ -313,7 +320,7 @@ export default function InvoicePage() {
                 )}
 
                 {/* Checkout Link Button */}
-                {transaction.checkout_url && (
+                {transaction.checkout_url && /^https?:\/\//i.test(transaction.checkout_url) && (
                   <div className="pt-1">
                     <a
                       href={transaction.checkout_url}
@@ -343,7 +350,7 @@ export default function InvoicePage() {
                         {openInstruction === idx && (
                           <div className="px-3 pb-3 pt-1 text-[11px] text-muted-foreground space-y-1.5 bg-muted/10 border-t border-border/30">
                             {instr.steps.map((step, sIdx) => (
-                              <div key={sIdx} className="flex items-start gap-1.5" dangerouslySetInnerHTML={{ __html: `<span class="font-bold text-foreground">${sIdx + 1}.</span> ${step}` }} />
+                              <div key={sIdx} className="flex items-start gap-1.5"><span className="font-bold text-foreground">{sIdx + 1}.</span><span>{step.replace(/<[^>]*>/g, "")}</span></div>
                             ))}
                           </div>
                         )}
@@ -462,14 +469,14 @@ export default function InvoicePage() {
               <span className="text-muted-foreground flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" /> Butuh bantuan transaksi ini?
               </span>
-              <a
-                href={`https://wa.me/6281234567890?text=Halo%20CS%20IRXPLAY,%20saya%20butuh%20bantuan%20dengan%20invoice%20${transaction.invoice_number}`}
+              {supportUrl && <a
+                href={supportUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-bold bg-emerald-500/10 px-3.5 py-2 rounded-xl border border-emerald-500/30 transition-all"
               >
                 <Headphones className="h-3.5 w-3.5" /> Chat CS WhatsApp
-              </a>
+              </a>}
             </div>
 
           </div>

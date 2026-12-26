@@ -1,7 +1,8 @@
 "use client";
 
+import NextImage from "next/image";
 import { useEffect, useState } from "react";
-import { Newspaper, Clock, Tag, ChevronRight, RefreshCw } from "lucide-react";
+import { Newspaper, Clock, ChevronRight, RefreshCw } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 
@@ -43,24 +44,27 @@ export default function BeritaPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState("Semua");
 
-  const loadArticles = async (cat?: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const query = cat && cat !== "Semua" ? `?category=${encodeURIComponent(cat)}` : "";
-      const res = await fetch(`${API_BASE}/articles${query}`);
-      const json = await res.json();
-      setArticles(json?.data || []);
-    } catch {
-      setError("Gagal memuat berita. Periksa koneksi server backend.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const [reload, setReload] = useState(0);
   useEffect(() => {
-    loadArticles(activeCategory);
-  }, [activeCategory]);
+    const controller = new AbortController();
+    const loadArticles = async (cat: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const query = cat && cat !== "Semua" ? `?category=${encodeURIComponent(cat)}` : "";
+        const res = await fetch(`${API_BASE}/articles${query}`, { signal: controller.signal });
+        const json = await res.json();
+        if (!res.ok || !json?.success || !Array.isArray(json.data)) throw new Error();
+        if (!controller.signal.aborted) setArticles(json.data);
+      } catch {
+        if (!controller.signal.aborted) setError("Gagal memuat berita. Periksa koneksi server backend.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    void loadArticles(activeCategory);
+    return () => controller.abort();
+  }, [activeCategory, reload]);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-hidden">
@@ -120,7 +124,7 @@ export default function BeritaPage() {
             <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-6 text-center max-w-md mx-auto mb-8">
               <p className="text-xs text-rose-300 mb-4">{error}</p>
               <button
-                onClick={() => loadArticles(activeCategory)}
+                onClick={() => setReload(n => n + 1)}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-rose-500 text-white rounded-xl text-xs font-bold hover:bg-rose-600 transition-all"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -157,7 +161,7 @@ export default function BeritaPage() {
                   {/* Image */}
                   <div className="relative h-44 bg-muted/30 overflow-hidden flex-shrink-0">
                     {article.image_url ? (
-                      <img
+                      <NextImage unoptimized width={960} height={480}
                         src={article.image_url}
                         alt={article.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
