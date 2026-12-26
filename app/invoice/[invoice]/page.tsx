@@ -69,7 +69,7 @@ export default function InvoicePage() {
   useEffect(() => {
     if (!invoiceNumber || !transaction?.invoice_number || ["success","failed","refunded"].includes(transaction.status)) return;
 
-    const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+    const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
     const sseUrl = `${API_BASE}/transactions/${invoiceNumber}/stream`;
 
     let es: EventSource | null = null;
@@ -203,7 +203,7 @@ export default function InvoicePage() {
         <div className="container mx-auto px-4 py-20 text-center space-y-4">
           <AlertCircle className="h-16 w-16 text-rose-500 mx-auto" />
           <h2 className="font-gaming text-2xl font-bold">Invoice Tidak Ditemukan</h2>
-          <p className="text-xs text-muted-foreground">Pastikan nomor invoice yang Anda cari sudah benar.</p>
+          <p className="text-xs text-muted-foreground">Periksa nomor invoice atau masuk ke akun pemesan. Untuk invoice tamu lama, hubungi bantuan IRX dengan bukti pembayaran.</p>
           <button
             onClick={() => router.push('/')}
             className="px-6 py-2.5 bg-primary text-primary-foreground font-bold rounded-xl text-xs"

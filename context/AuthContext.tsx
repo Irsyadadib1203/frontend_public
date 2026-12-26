@@ -93,7 +93,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const logout = () => {
     const token = getToken();
     if (token) {
-      const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+      const api = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
       void fetch(api + '/auth/logout', { method: 'POST', keepalive: true,
         headers: { Authorization: 'Bearer ' + token } }).catch(() => {
         console.warn('Sesi lokal berakhir, pencabutan sesi server belum terkonfirmasi.');

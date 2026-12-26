@@ -53,6 +53,7 @@ export interface Game {
   has_zone_id: boolean;
   user_id_label: string;
   zone_id_label: string;
+  nickname_lookup_disabled?: boolean;
   nickname_check_code?: string;
   nominals?: Nominal[];
   game_providers?: GameProvider[];

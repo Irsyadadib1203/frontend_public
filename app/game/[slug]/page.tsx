@@ -246,7 +246,7 @@ export default function GameDetailPage() {
     const basePrice = selectedNominal ? getItemPrice(selectedNominal) : 0;
 
     const categories: Record<string, PaymentMethod[]> = {
-      balance: [
+      balance: paymentMethods.some((pm) => pm.code === 'SALDO' && pm.is_active) ? [
         {
           id: 999,
           code: 'SALDO',
@@ -259,7 +259,7 @@ export default function GameDetailPage() {
           max_amount: 999_999_999,
           is_active: true,
         },
-      ],
+      ] : [],
       qris: [],
       ewallet: [],
       virtual_account: [],
@@ -617,7 +617,8 @@ export default function GameDetailPage() {
                     <button
                       type="button"
                       onClick={handleCheckNickname}
-                      disabled={checkingNick}
+                      title={game.nickname_lookup_disabled ? "Pemeriksaan nama tidak tersedia. Pastikan ID dan server benar." : undefined}
+                      disabled={checkingNick || (game.nickname_lookup_disabled && !isValorant)}
                       className="w-full sm:w-auto px-4 py-2 bg-primary/20 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/40 font-bold rounded-xl text-xs transition-all shrink-0"
                     >
                       {isValorant ? 'Verifikasi Riot ID' : 'Cek Nickname'}

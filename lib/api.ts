@@ -11,7 +11,7 @@ import {
   CreateOrderPayload
 } from '@/types';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 // Safe Token Storage Helper
 export function getToken(): string | null {

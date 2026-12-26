@@ -14,7 +14,7 @@ interface Banner {
   is_active: boolean;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 
 // Fallback banners jika API belum ada data
 const FALLBACK_BANNERS: Banner[] = [
