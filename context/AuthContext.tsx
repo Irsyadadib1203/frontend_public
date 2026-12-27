@@ -8,8 +8,8 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   loading: boolean;
-  login: (email: string, pass: string) => Promise<{ success: boolean; message: string }>;
-  register: (name: string, email: string, pass: string, phone?: string) => Promise<{ success: boolean; message: string }>;
+  login: (email: string, pass: string, challenge: string) => Promise<{ success: boolean; message: string }>;
+  register: (name: string, email: string, pass: string, phone: string, challenge: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -62,9 +62,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     refreshUser();
   }, []);
 
-  const login = async (email: string, pass: string) => {
+  const login = async (email: string, pass: string, challenge: string) => {
     setLoading(true);
-    const res = await loginUser(email, pass);
+    const res = await loginUser(email, pass, challenge);
     if (res.success && res.data?.token && res.data.user) {
       setToken(res.data.token);
       setTokenState(res.data.token);
@@ -76,18 +76,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return { success: false, message: res.message || 'Login gagal, periksa email & password.' };
   };
 
-  const register = async (name: string, email: string, pass: string, phone?: string) => {
+  const register = async (name: string, email: string, pass: string, phone: string, challenge: string) => {
     setLoading(true);
-    const res = await registerUser(name, email, pass, phone);
-    if (res.success && res.data?.token && res.data.user) {
-      setToken(res.data.token);
-      setTokenState(res.data.token);
-      setUser(res.data.user);
-      setLoading(false);
-      return { success: true, message: res.message || 'Registrasi berhasil' };
-    }
-    setLoading(false);
-    return { success: false, message: res.message || 'Registrasi gagal. Email mungkin sudah terdaftar.' };
+    try {
+      const res = await registerUser(name, email, pass, phone, challenge);
+      return { success: res.success, message: res.message };
+    } finally { setLoading(false); }
   };
 
   const logout = () => {

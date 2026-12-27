@@ -1,5 +1,6 @@
 "use client";
 
+import { useChallenge } from '@/components/Turnstile';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -15,6 +16,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const challenge = useChallenge('login');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -24,16 +26,20 @@ export default function LoginPage() {
       return;
     }
 
+    if (submitting || !challenge.ready) return;
     setSubmitting(true);
-    const res = await login(email, password);
-    setSubmitting(false);
-
-    if (res.success) {
-      toast.success('Login Berhasil! Selamat datang kembali.');
-      router.push('/member');
-    } else {
-      toast.error(res.message);
-    }
+    try {
+      const res = await challenge.submit(token => login(email, password, token));
+      if (!res) return;
+      if (res.success) {
+        toast.success('Login Berhasil! Selamat datang kembali.');
+        router.push('/member');
+      } else {
+        toast.error(res.message);
+      }
+    } catch {
+      toast.error('Periksa koneksi dan izin penyimpanan browser Anda.');
+    } finally { setSubmitting(false); }
   };
 
   return (
@@ -92,9 +98,10 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {challenge.widget}
               <button
                 type="submit"
-                disabled={submitting || authLoading}
+                disabled={!challenge.ready || submitting || authLoading}
                 className="w-full py-3.5 bg-gradient-to-r from-primary to-cyan-400 hover:shadow-lg hover:shadow-primary/30 text-primary-foreground font-extrabold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2"
               >
                 {submitting ? (

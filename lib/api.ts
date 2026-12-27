@@ -70,17 +70,18 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
     if (!res.ok) {
       return {
         success: false,
-        message: json.message || `Error ${res.status}: Failed request`,
+        message: res.status === 429 && res.headers.get('Retry-After') && !json.message?.includes('detik')
+          ? (json.message || 'Terlalu banyak permintaan.') + ' Coba lagi dalam ' + res.headers.get('Retry-After') + ' detik.' : json.message || `Error ${res.status}: Failed request`,
         errors: json.errors || json,
       };
     }
 
     return json;
-  } catch (err: unknown) {
-    console.error(`[API Error] ${endpoint}:`, err);
+  } catch {
+
     return {
       success: false,
-      message: err instanceof Error ? err.message : 'Koneksi ke server gagal. Pastikan backend server Golang berjalan.',
+      message: 'Koneksi terputus. Periksa riwayat dan coba lagi dengan data yang sama.',
     };
   }
 }
@@ -154,7 +155,7 @@ export async function fetchTransactionByInvoice(invoice: string): Promise<Transa
 }
 
 // Persist only a random attempt ID and a hash. Never store the target or contact details.
-export async function createTransactionOrder(payload: CreateOrderPayload, owner: number | null): Promise<StandardResponse<Transaction>> {
+export async function createTransactionOrder(payload: CreateOrderPayload, owner: number | null, challenge: string): Promise<StandardResponse<Transaction>> {
   const safePayload = {
     ...payload,
     customer_id: sanitizeInput(payload.customer_id),
@@ -164,8 +165,12 @@ export async function createTransactionOrder(payload: CreateOrderPayload, owner:
     nickname: payload.nickname ? sanitizeInput(payload.nickname) : '',
   };
 
+  return submitInvoice<Transaction>('/transactions', 'checkout', owner, safePayload, challenge);
+}
+
+async function submitInvoice<T extends {invoice_number: string}>(endpoint: string, operation: string, owner: number | null, safePayload: object, challenge: string): Promise<StandardResponse<T>> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([owner, safePayload])));
-  const slot = 'irx:checkout:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  const slot = 'irx:' + operation + ':' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   const getKey = () => {
     const existing = localStorage.getItem(slot);
     if (existing) return existing;
@@ -174,9 +179,9 @@ export async function createTransactionOrder(payload: CreateOrderPayload, owner:
     return key;
   };
   const requestKey = navigator.locks ? await navigator.locks.request(slot, getKey) : getKey();
-  const result = await fetchAPI<Transaction>('/transactions', {
+  const result = await fetchAPI<T>(endpoint, {
     method: 'POST',
-    headers: { 'Idempotency-Key': requestKey },
+    headers: { 'Idempotency-Key': requestKey, 'X-Turnstile-Token': challenge },
     body: JSON.stringify(safePayload),
     signal: AbortSignal.timeout(30000),
   });
@@ -190,23 +195,25 @@ export async function createTransactionOrder(payload: CreateOrderPayload, owner:
    AUTH ENDPOINTS
    ============================================================================ */
 
-export async function registerUser(name: string, email: string, password: string, phoneNumber?: string): Promise<StandardResponse<{ user: User; token: string }>> {
-  return fetchAPI<{ user: User; token: string }>('/auth/register', {
+export async function registerUser(name: string, email: string, password: string, phoneNumber: string, challenge: string): Promise<StandardResponse> {
+  return fetchAPI('/auth/register', {
+    headers: { 'X-Turnstile-Token': challenge },
     method: 'POST',
     body: JSON.stringify({
       name: sanitizeInput(name),
-      email: sanitizeInput(email),
+      email: email.trim(),
       password,
       phone_number: phoneNumber ? sanitizeInput(phoneNumber) : '',
     }),
   });
 }
 
-export async function loginUser(email: string, password: string): Promise<StandardResponse<{ user: User; token: string }>> {
+export async function loginUser(email: string, password: string, challenge: string): Promise<StandardResponse<{ user: User; token: string }>> {
   return fetchAPI<{ user: User; token: string }>('/auth/login', {
+    headers: { 'X-Turnstile-Token': challenge },
     method: 'POST',
     body: JSON.stringify({
-      email: sanitizeInput(email),
+      email: email.trim(),
       password,
     }),
   });
@@ -217,8 +224,9 @@ export async function fetchUserProfile(): Promise<User | null> {
   return res.success && res.data ? res.data : null;
 }
 
-export async function generateAPIKey(webhookUrl?: string): Promise<StandardResponse<{key:string;secret:string}>> {
+export async function generateAPIKey(webhookUrl: string, challenge: string): Promise<StandardResponse<{key:string;secret:string}>> {
   return fetchAPI<{key:string;secret:string}>('/auth/api-key', {
+    headers: { 'X-Turnstile-Token': challenge },
     method: 'POST',
     body: JSON.stringify({ webhook_url: webhookUrl ? sanitizeInput(webhookUrl) : '' }),
   });
@@ -237,13 +245,17 @@ export async function fetchUserTransactions(page = 1, limit = 20): Promise<{ ite
   throw new Error(res.message || "Riwayat tidak dapat dimuat");
 }
 
-export async function createMemberDeposit(amount: number, paymentMethod: string): Promise<StandardResponse<Deposit>> {
-  return fetchAPI<Deposit>('/member/deposits', {
+export async function createMemberDeposit(owner: number, amount: number, paymentMethod: string, challenge: string) {
+  return submitInvoice<Deposit>('/member/deposits', 'deposit', owner,
+    { amount, currency: 'IDR', payment_method: paymentMethod }, challenge);
+}
+
+export async function verifyEmail(challenge: string, code?: string) {
+  return fetchAPI(code === undefined ? '/member/email/send' : '/member/email/verify', {
     method: 'POST',
-    body: JSON.stringify({
-      amount,
-      payment_method: sanitizeInput(paymentMethod),
-    }),
+    headers: { 'X-Turnstile-Token': challenge },
+    body: JSON.stringify({code}),
+    signal: AbortSignal.timeout(15000),
   });
 }
 

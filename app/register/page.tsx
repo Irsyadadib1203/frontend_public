@@ -1,5 +1,6 @@
 "use client";
 
+import { useChallenge } from '@/components/Turnstile';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ export default function RegisterPage() {
   const [email, setEmail] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const challenge = useChallenge('register');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -31,16 +33,20 @@ export default function RegisterPage() {
       return;
     }
 
+    if (submitting || !challenge.ready) return;
     setSubmitting(true);
-    const res = await register(name, email, password, phone);
-    setSubmitting(false);
-
-    if (res.success) {
-      toast.success('Registrasi Akun Berhasil!');
-      router.push('/member');
-    } else {
-      toast.error(res.message);
-    }
+    try {
+      const res = await challenge.submit(token => register(name, email, password, phone, token));
+      if (!res) return;
+      if (res.success) {
+        toast.success(res.message);
+        router.push('/login');
+      } else {
+        toast.error(res.message);
+      }
+    } catch {
+      toast.error('Periksa koneksi dan izin penyimpanan browser Anda.');
+    } finally { setSubmitting(false); }
   };
 
   return (
@@ -125,9 +131,10 @@ export default function RegisterPage() {
                 </div>
               </div>
 
+              {challenge.widget}
               <button
                 type="submit"
-                disabled={submitting || authLoading}
+                disabled={!challenge.ready || submitting || authLoading}
                 className="w-full py-3.5 bg-gradient-to-r from-primary to-cyan-400 hover:shadow-lg hover:shadow-primary/30 text-primary-foreground font-extrabold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2"
               >
                 {submitting ? (

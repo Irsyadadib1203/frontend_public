@@ -26,6 +26,7 @@ import {
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/context/AuthContext';
+import { useChallenge } from '@/components/Turnstile';
 import { fetchGameBySlug, checkNickname, fetchPaymentMethods, createTransactionOrder } from '@/lib/api';
 import { Game, Nominal, PaymentMethod } from '@/types';
 import { toast } from 'sonner';
@@ -389,18 +390,20 @@ export default function GameDetailPage() {
       }
     }
 
+    challenge.reset();
     setShowConfirmModal(true);
   };
 
+  const challenge = useChallenge('checkout');
   const inFlight = useRef(false);
   const handleConfirmPay = async () => {
     if (!game || !selectedNominal || !selectedPayment) return;
 
-    if (inFlight.current) return;
+    if (inFlight.current || !challenge.ready) return;
     inFlight.current = true;
     setSubmitting(true);
     try {
-      const res = await createTransactionOrder({
+      const res = await challenge.submit(token => createTransactionOrder({
         game_id: game.id,
         nominal_id: selectedNominal.id,
         customer_id: userIdInput.trim(),
@@ -409,7 +412,8 @@ export default function GameDetailPage() {
         customer_email: emailInput.trim(),
         nickname: nickname,
         payment_method: selectedPayment.code,
-      }, user?.id ?? null);
+      }, user?.id ?? null, token));
+      if (!res) return;
 
       if (res.success && res.data?.invoice_number) {
         toast.success('Pesanan berhasil dibuat!');
@@ -1039,7 +1043,7 @@ export default function GameDetailPage() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-card border border-border/80 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 relative"
+              className="bg-card border border-border/80 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 relative max-h-[90dvh] overflow-y-auto"
             >
               <button
                 onClick={() => setShowConfirmModal(false)}
@@ -1099,6 +1103,7 @@ export default function GameDetailPage() {
                 </div>
               </div>
 
+              {challenge.widget}
               <div className="grid grid-cols-2 gap-3 pt-2">
                 <button
                   type="button"
@@ -1110,7 +1115,7 @@ export default function GameDetailPage() {
                 <button
                   type="button"
                   onClick={handleConfirmPay}
-                  disabled={submitting}
+                  disabled={submitting || !challenge.ready}
                   className="py-3 bg-primary text-primary-foreground font-extrabold rounded-xl text-xs hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
                 >
                   {submitting ? (

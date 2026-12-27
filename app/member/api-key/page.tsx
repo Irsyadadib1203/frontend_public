@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Key, ArrowLeft, Copy, Check, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
+import { useChallenge } from '@/components/Turnstile';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/context/AuthContext';
@@ -19,11 +20,13 @@ export default function ResellerApiKeyPage() {
   const [copied, setCopied] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
+  const challenge = useChallenge('api_key');
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!challenge.ready || submitting) return;
     setSubmitting(true);
-    const res = await generateAPIKey(webhookUrl);
-    setSubmitting(false);
+    const res = await challenge.submit(token => generateAPIKey(webhookUrl, token)).finally(() => setSubmitting(false));
+    if (!res) return;
 
     if (res.success && res.data) {
       setApiKey(res.data.key);
@@ -118,9 +121,10 @@ export default function ResellerApiKeyPage() {
                 </div>
               )}
 
+              {challenge.widget}
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !challenge.ready}
                 className="w-full py-3.5 bg-gradient-to-r from-cyan-500 to-blue-500 hover:shadow-lg hover:shadow-cyan-500/30 text-white font-extrabold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2"
               >
                 {submitting ? (

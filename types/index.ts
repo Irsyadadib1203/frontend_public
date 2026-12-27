@@ -115,6 +115,7 @@ export interface Transaction {
 }
 
 export interface User {
+  email_verified_at?: string | null;
   id: number;
   name: string;
   email: string;

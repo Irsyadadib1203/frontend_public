@@ -14,6 +14,7 @@ import {
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/context/AuthContext';
+import VerifyEmail from '@/components/VerifyEmail';
 import { fetchUserTransactions, fetchUserDeposits } from '@/lib/api';
 import { Transaction, Deposit } from '@/types';
 
@@ -75,6 +76,7 @@ export default function MemberDashboardPage() {
       <main className="flex-1 pt-24 pb-16">
         <div className="container mx-auto px-4">
           
+          {!user.email_verified_at && <VerifyEmail />}
           {/* Header Banner */}
           <div className="bg-gradient-to-r from-card via-card/90 to-card border border-border/80 rounded-3xl p-6 md:p-8 mb-8 shadow-2xl relative overflow-hidden">
             <div className="absolute right-0 top-0 bottom-0 w-1/3 opacity-10 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-primary to-transparent pointer-events-none" />

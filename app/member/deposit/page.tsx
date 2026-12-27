@@ -1,6 +1,7 @@
 "use client";
 
 import { supportUrl } from '@/lib/support';
+import { useChallenge } from '@/components/Turnstile';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -43,6 +44,10 @@ function configuredBanks(): ManualBank[] {
 }
 const MANUAL_BANKS = configuredBanks();
 
+function isActive(row: Deposit) {
+  return row.status === 'pending' && Date.parse(row.created_at) + 86400000 > Date.now();
+}
+
 export default function DepositMemberPage() {
   const router = useRouter();
   const [loadError, setLoadError] = useState(false);
@@ -56,6 +61,7 @@ export default function DepositMemberPage() {
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [activeDeposit, setActiveDeposit] = useState<Deposit | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const challenge = useChallenge('deposit');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [copiedInvoice, setCopiedInvoice] = useState<boolean>(false);
   const [copiedPayCode, setCopiedPayCode] = useState<boolean>(false);
@@ -77,7 +83,7 @@ export default function DepositMemberPage() {
       setDeposits(depData.items);
 
       // Cek apakah ada deposit pending yang sedang aktif
-      const pendingDep = depData.items.find((d) => d.status === 'pending');
+      const pendingDep = depData.items.find((d) => isActive(d));
       if (pendingDep) setActiveDeposit(current => current ?? pendingDep);
     } catch (err) {
       setLoadError(true);
@@ -99,14 +105,14 @@ export default function DepositMemberPage() {
 
   // Realtime Polling saat activeDeposit pending
   useEffect(() => {
-    if (!activeDeposit || activeDeposit.status !== 'pending') return;
+    if (!activeDeposit || !isActive(activeDeposit)) return;
 
     const interval = setInterval(async () => {
       try {
         const depData = await fetchUserDeposits(1, 10);
         const current = depData.items.find((d) => d.invoice_number === activeDeposit.invoice_number);
         if (current) {
-          if (current.status !== activeDeposit.status) {
+          if (current.status !== activeDeposit.status || current.payment_reference !== activeDeposit.payment_reference || !isActive(current)) {
             setActiveDeposit(current);
             setDeposits(depData.items);
             if (current.status === 'approved') {
@@ -169,18 +175,22 @@ export default function DepositMemberPage() {
 
     const chosenMethod = mode === 'instant' ? selectedInstantMethod : selectedManualBank;
 
+    if (submitting || !challenge.ready || !user || !chosenMethod) return;
     setSubmitting(true);
-    const res = await createMemberDeposit(numAmount, chosenMethod);
-    setSubmitting(false);
-
-    if (res.success && res.data) {
-      toast.success('Permintaan deposit berhasil dibuat!');
-      setActiveDeposit(res.data);
-      refreshUser();
-      loadData();
-    } else {
-      toast.error(res.message || 'Gagal mengajukan deposit.');
-    }
+    try {
+      const res = await challenge.submit(token => createMemberDeposit(user.id, numAmount, chosenMethod, token));
+      if (!res) return;
+      if (res.success && res.data) {
+        toast.success('Permintaan deposit berhasil dibuat!');
+        setActiveDeposit(res.data);
+        refreshUser();
+        loadData();
+      } else {
+        toast.error(res.message || 'Gagal mengajukan deposit.');
+      }
+    } catch {
+      toast.error('Periksa koneksi dan izin penyimpanan browser Anda.');
+    } finally { setSubmitting(false); }
   };
 
   const copyToClipboard = (text: string, type: 'invoice' | 'paycode' | 'amount') => {
@@ -232,7 +242,7 @@ export default function DepositMemberPage() {
           </div>
 
           {/* ACTIVE DEPOSIT BILL / PAYMENT INVOICE (IF ANY) */}
-          {activeDeposit && activeDeposit.status === 'pending' && (
+          {activeDeposit && isActive(activeDeposit) && (
             <div className="mb-8 bg-amber-500/10 border-2 border-amber-500/40 rounded-3xl p-6 md:p-8 shadow-2xl space-y-6">
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-amber-500/20">
                 <div>
@@ -586,9 +596,10 @@ export default function DepositMemberPage() {
                   </div>
                 )}
 
+                {challenge.widget}
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={!(mode === "instant" ? selectedInstantMethod : selectedManualBank) || !challenge.ready || submitting}
                   className={`w-full py-3.5 text-white font-extrabold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg ${
                     mode === 'instant'
                       ? 'bg-primary hover:bg-primary/90 shadow-primary/20'
@@ -638,9 +649,9 @@ export default function DepositMemberPage() {
                     {deposits.map((dep) => (
                       <div
                         key={dep.id}
-                        onClick={() => dep.status === 'pending' && setActiveDeposit(dep)}
+                        onClick={() => isActive(dep) && setActiveDeposit(dep)}
                         className={`p-3.5 bg-muted/30 border rounded-2xl flex items-center justify-between text-xs transition-all ${
-                          dep.status === 'pending'
+                          isActive(dep)
                             ? 'border-amber-500/40 hover:bg-amber-500/5 cursor-pointer'
                             : 'border-border/40'
                         }`}
@@ -671,12 +682,12 @@ export default function DepositMemberPage() {
                         <div className="text-right">
                           <span className={`font-bold uppercase text-[10px] px-2.5 py-1 rounded-full border ${
                             dep.status === 'approved' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' :
-                            dep.status === 'pending' ? 'bg-amber-500/15 text-amber-400 border-amber-500/30 animate-pulse' :
+                            isActive(dep) ? 'bg-amber-500/15 text-amber-400 border-amber-500/30 animate-pulse' :
                             'bg-rose-500/15 text-rose-400 border-rose-500/30'
                           }`}>
-                            {dep.status === 'approved' ? 'Berhasil' : dep.status === 'pending' ? 'Menunggu' : dep.status}
+                            {dep.status === 'approved' ? 'Berhasil' : isActive(dep) ? 'Menunggu' : dep.status === 'pending' ? 'Kedaluwarsa' : dep.status}
                           </span>
-                          {dep.status === 'pending' && (
+                          {isActive(dep) && (
                             <span className="text-[10px] text-amber-400 block mt-1 underline">Lihat Bayar</span>
                           )}
                         </div>
