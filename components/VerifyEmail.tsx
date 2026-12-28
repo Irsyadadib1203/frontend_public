@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { useChallenge } from '@/components/Turnstile';
 import { verifyEmail } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -12,16 +13,26 @@ export default function VerifyEmail() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const challenge = useChallenge(sent ? 'email_verify' : 'email_send');
-  return <form className="bg-card border border-border rounded-2xl p-5 mb-6 space-y-3" onSubmit={async e => {
+  return <form noValidate className="bg-card border border-border rounded-2xl p-5 mb-6 space-y-3" onSubmit={async e => {
     e.preventDefault();
     if (!challenge.ready || busy) return;
+    if (sent && !/^[a-fA-F0-9]{32}$/.test(code.trim())) {
+      setMessage('Masukkan 32 karakter kode dari email Anda.');
+      challenge.reset();
+      return;
+    }
+    setMessage('');
     setBusy(true);
     try {
       const res = await challenge.submit(token => verifyEmail(token, sent ? code.trim() : undefined));
       if (!res) return;
       setMessage(res.message);
-      if (res.success && sent) await refreshUser();
-      else if (res.success) setSent(true);
+      if (res.success && sent) {
+        toast.success(res.message);
+        await refreshUser();
+      } else if (res.success) setSent(true);
+    } catch {
+      setMessage('Verifikasi belum dapat diproses. Silakan coba lagi.');
     } finally { setBusy(false); }
   }}>
     <h2 className="font-gaming font-bold">Verifikasi email</h2>

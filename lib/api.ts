@@ -1,4 +1,4 @@
-import {
+import type {
   Game,
   Nominal,
   Transaction,
@@ -42,23 +42,77 @@ export function sanitizeInput(input: string): string {
     .trim();
 }
 
+const authSuccess = new Map([
+  ['/auth/register', 'Permintaan pendaftaran diterima. Silakan masuk dengan email dan kata sandi Anda. Jika sudah punya akun, gunakan kata sandi sebelumnya.'],
+  ['/auth/login', 'Berhasil masuk. Selamat datang kembali.'],
+  ['/member/email/send', 'Periksa kotak masuk dan folder spam. Kode berlaku selama 10 menit.'],
+  ['/member/email/verify', 'Email berhasil diverifikasi.'],
+]);
+
+// Never render upstream text, including proxy pages and database or SMTP details.
+async function authResponse<T>(endpoint: string, res: Response): Promise<StandardResponse<T>> {
+  const body = await res.json().catch(() => null);
+  const fail = (message: string) => ({ success: false, message });
+  const login = endpoint === '/auth/login';
+  const send = endpoint === '/member/email/send';
+  const invalid = 'Respons layanan tidak dapat dibaca. Silakan muat ulang halaman dan coba lagi.';
+
+  if (res.status === 429) {
+    const seconds = res.headers.get('Retry-After')?.trim();
+    return fail('Terlalu banyak percobaan. ' + (seconds && /^[1-9]\d{0,5}$/.test(seconds)
+      ? `Coba lagi dalam ${seconds} detik.` : 'Silakan tunggu sebelum mencoba lagi.'));
+  }
+  if (res.status === 401) {
+    if (!login) return fail('Sesi berakhir. Silakan masuk kembali.');
+    if (typeof body?.message === 'string' && body.message.startsWith('IP Anda sedang diblokir sementara')) {
+      return fail('Terlalu banyak percobaan masuk. Tunggu beberapa menit dan coba lagi.');
+    }
+    return fail('Email atau kata sandi salah. Periksa kembali keduanya, lalu coba lagi.');
+  }
+  if (res.status === 403) return fail('Akses ditolak. Muat ulang halaman dan ulangi verifikasi keamanan.');
+  if (body?.code === 'turnstile' || body?.message === 'verifikasi gagal atau kedaluwarsa, silakan ulangi' ||
+      body?.message === 'verifikasi sementara tidak tersedia') {
+    return fail(res.status === 503 ? 'Verifikasi keamanan belum tersedia. Coba lagi nanti.'
+      : 'Verifikasi keamanan gagal atau kedaluwarsa. Silakan ulangi verifikasi.');
+  }
+  if (res.status >= 500) {
+    return fail(send ? 'Kode verifikasi belum dapat dikirim. Silakan coba lagi nanti.'
+      : 'Layanan sedang mengalami gangguan. Silakan coba lagi nanti.');
+  }
+  if (!body || typeof body.success !== 'boolean') return fail(invalid);
+  if (!res.ok || !body.success) {
+    if (endpoint === '/member/email/verify') return fail('Kode salah atau kedaluwarsa. Periksa kode atau minta kode baru.');
+    if (send) return fail('Permintaan kode gagal. Silakan coba lagi.');
+    return fail(login ? 'Periksa format email dan kata sandi Anda.'
+      : 'Periksa nama, alamat email, nomor telepon, dan kata sandi Anda.');
+  }
+  const message = authSuccess.get(endpoint)!;
+  if (!login) return { success: true, message };
+  const data = body.data;
+  if (typeof data?.token !== 'string' || !data.token.trim() || !Number.isInteger(data.user?.id) || data.user.id < 1) {
+    return fail(invalid);
+  }
+  return { success: true, message, data };
+}
+
 // Custom Fetch Wrapper
 async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise<StandardResponse<T>> {
-  const token = getToken();
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-    ...options.headers,
-  };
-
+  const auth = authSuccess.has(endpoint);
+  const controller = !options.signal && (auth || endpoint === '/auth/me') ? new AbortController() : null;
+  const timeout = controller ? setTimeout(() => controller.abort(), 15000) : undefined;
   try {
+    const token = getToken();
+    const headers: HeadersInit = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      ...options.headers,
+    };
     const res = await fetch(`${API_BASE_URL}${endpoint}`, {
       ...options,
+      signal: controller?.signal ?? options.signal,
       headers,
     });
-
-    const json = await res.json();
 
     if (res.status === 401) {
       // Clear token if unauthorized on auth-required endpoints
@@ -67,6 +121,8 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
       }
     }
 
+    if (auth) return await authResponse<T>(endpoint, res);
+    const json = await res.json();
     if (!res.ok) {
       return {
         success: false,
@@ -78,11 +134,13 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
 
     return json;
   } catch {
-
     return {
       success: false,
-      message: 'Koneksi terputus. Periksa riwayat dan coba lagi dengan data yang sama.',
+      message: auth ? 'Koneksi terputus atau waktu tunggu habis. Periksa koneksi Anda dan coba lagi.'
+        : 'Koneksi terputus. Periksa riwayat dan coba lagi dengan data yang sama.',
     };
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -255,7 +313,6 @@ export async function verifyEmail(challenge: string, code?: string) {
     method: 'POST',
     headers: { 'X-Turnstile-Token': challenge },
     body: JSON.stringify({code}),
-    signal: AbortSignal.timeout(15000),
   });
 }
 

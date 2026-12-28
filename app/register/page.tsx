@@ -21,31 +21,33 @@ export default function RegisterPage() {
   const challenge = useChallenge('register');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const [error, setError] = useState('');
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!name || !email || !password) {
-      toast.error('Lengkapi nama, email, dan password.');
-      return;
-    }
+    if (submitting || authLoading || !challenge.ready) return;
+    const invalid = (message: string) => {
+      setError(message);
+      challenge.reset();
+    };
+    if (!name.trim() || !email.trim() || !password) return invalid('Lengkapi nama, email, dan kata sandi.');
+    if (Array.from(password).length < 8) return invalid('Kata sandi minimal 8 karakter.');
+    if (new TextEncoder().encode(password).length > 72) return invalid('Kata sandi terlalu panjang. Gunakan maksimal 72 byte.');
+    if (phone.trim().length > 20) return invalid('Nomor telepon maksimal 20 karakter.');
+    if (!e.currentTarget.checkValidity()) return invalid('Masukkan alamat email yang valid.');
 
-    if (password.length < 8) {
-      toast.error('Password minimal 8 karakter.');
-      return;
-    }
-
-    if (submitting || !challenge.ready) return;
+    setError('');
     setSubmitting(true);
     try {
       const res = await challenge.submit(token => register(name, email, password, phone, token));
       if (!res) return;
       if (res.success) {
-        toast.success(res.message);
+        toast.info(res.message);
         router.push('/login');
       } else {
-        toast.error(res.message);
+        setError(res.message);
       }
     } catch {
-      toast.error('Periksa koneksi dan izin penyimpanan browser Anda.');
+      setError('Periksa koneksi dan izin penyimpanan browser Anda.');
     } finally { setSubmitting(false); }
   };
 
@@ -70,7 +72,7 @@ export default function RegisterPage() {
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+            <form noValidate onSubmit={handleSubmit} className="space-y-4 pt-2">
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1.5">Nama Lengkap</label>
                 <div className="relative">
@@ -121,7 +123,7 @@ export default function RegisterPage() {
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <input
                     type="password"
-                    placeholder="Minimal 6 karakter"
+                    placeholder="Minimal 8 karakter"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -131,6 +133,7 @@ export default function RegisterPage() {
                 </div>
               </div>
 
+              {error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">{error}</p>}
               {challenge.widget}
               <button
                 type="submit"

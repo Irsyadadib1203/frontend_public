@@ -12,33 +12,37 @@ import { toast } from 'sonner';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, loading: authLoading } = useAuth();
+  const { login, registrationNotice, loading: authLoading } = useAuth();
 
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const challenge = useChallenge('login');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const [error, setError] = useState('');
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!email || !password) {
-      toast.error('Masukkan email dan password.');
-      return;
-    }
+    if (submitting || authLoading || !challenge.ready) return;
+    const invalid = (message: string) => {
+      setError(message);
+      challenge.reset();
+    };
+    if (!email.trim() || !password) return invalid('Masukkan email dan kata sandi.');
+    if (!e.currentTarget.checkValidity()) return invalid('Masukkan alamat email yang valid.');
 
-    if (submitting || !challenge.ready) return;
+    setError('');
     setSubmitting(true);
     try {
       const res = await challenge.submit(token => login(email, password, token));
       if (!res) return;
       if (res.success) {
-        toast.success('Login Berhasil! Selamat datang kembali.');
+        toast.success(res.message);
         router.push('/member');
       } else {
-        toast.error(res.message);
+        setError(res.message);
       }
     } catch {
-      toast.error('Periksa koneksi dan izin penyimpanan browser Anda.');
+      setError('Periksa koneksi dan izin penyimpanan browser Anda.');
     } finally { setSubmitting(false); }
   };
 
@@ -67,7 +71,7 @@ export default function LoginPage() {
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+            <form noValidate onSubmit={handleSubmit} className="space-y-4 pt-2">
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1.5">Alamat Email</label>
                 <div className="relative">
@@ -98,6 +102,8 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {!error && registrationNotice && <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">{registrationNotice}</p>}
+              {error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">{error}</p>}
               {challenge.widget}
               <button
                 type="submit"
@@ -119,7 +125,7 @@ export default function LoginPage() {
 
             <div className="pt-4 border-t border-border/50 text-center text-xs text-muted-foreground">
               Belum memiliki akun member?{' '}
-              <Link href="/registers" className="font-bold text-primary hover:underline">
+              <Link href="/register" className="font-bold text-primary hover:underline">
                 Daftar Sekarang
               </Link>
             </div>

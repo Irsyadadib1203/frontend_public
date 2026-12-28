@@ -8,6 +8,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   loading: boolean;
+  registrationNotice: string;
   login: (email: string, pass: string, challenge: string) => Promise<{ success: boolean; message: string }>;
   register: (name: string, email: string, pass: string, phone: string, challenge: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
@@ -18,6 +19,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   token: null,
   loading: true,
+  registrationNotice: '',
   login: async () => ({ success: false, message: '' }),
   register: async () => ({ success: false, message: '' }),
   logout: () => {},
@@ -27,19 +29,17 @@ const AuthContext = createContext<AuthContextType>({
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [tokenState, setTokenState] = useState<string | null>(null);
+  const [registrationNotice, setRegistrationNotice] = useState('');
   const [loading, setLoading] = useState<boolean>(true);
 
   const refreshUser = async () => {
-    const activeToken = getToken();
-    if (!activeToken) {
-      setUser(null);
-      setTokenState(null);
-      setLoading(false);
-      return;
-    }
-
-    setTokenState(activeToken);
     try {
+      const activeToken = getToken();
+      setTokenState(activeToken);
+      if (!activeToken) {
+        setUser(null);
+        return;
+      }
       const profile = await fetchUserProfile();
       if (profile) {
         setUser(profile);
@@ -48,9 +48,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(null);
         setTokenState(null);
       }
-    } catch (err) {
-      console.error('Failed to load auth user:', err);
-      removeToken();
+    } catch {
       setUser(null);
       setTokenState(null);
     } finally {
@@ -64,22 +62,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const login = async (email: string, pass: string, challenge: string) => {
     setLoading(true);
-    const res = await loginUser(email, pass, challenge);
-    if (res.success && res.data?.token && res.data.user) {
+    setRegistrationNotice('');
+    try {
+      const res = await loginUser(email, pass, challenge);
+      if (!res.success || !res.data) return { success: false, message: res.message };
       setToken(res.data.token);
       setTokenState(res.data.token);
       setUser(res.data.user);
-      setLoading(false);
-      return { success: true, message: res.message || 'Login berhasil' };
-    }
-    setLoading(false);
-    return { success: false, message: res.message || 'Login gagal, periksa email & password.' };
+      return { success: true, message: res.message };
+    } finally { setLoading(false); }
   };
 
   const register = async (name: string, email: string, pass: string, phone: string, challenge: string) => {
     setLoading(true);
     try {
       const res = await registerUser(name, email, pass, phone, challenge);
+      setRegistrationNotice(res.success ? res.message : '');
       return { success: res.success, message: res.message };
     } finally { setLoading(false); }
   };
@@ -99,7 +97,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token: tokenState, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token: tokenState, loading, registrationNotice, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

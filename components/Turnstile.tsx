@@ -42,19 +42,23 @@ function Turnstile({ action, onToken }: { action: Action; onToken: (token: strin
     if (!sitekey) return;
     let active = true;
     let id: string | undefined;
+    let timer: number | undefined;
     const fail = (message = 'Verifikasi gagal dimuat. Periksa koneksi Anda.') => {
       if (!active) return;
+      clearTimeout(timer);
       onToken('');
       setLoading(false);
       setError(message);
     };
     loadWidget().then(widget => {
       if (!active || !ref.current) return;
+      timer = window.setTimeout(() => fail('Waktu verifikasi habis.'), 60000);
       id = widget.render(ref.current, {
         sitekey, action, theme: 'auto', language: 'id',
         size: ref.current.clientWidth < 300 ? 'compact' : 'flexible',
         retry: 'never', 'refresh-expired': 'never',
-        callback: (value: string) => { if (active) { setError(''); onToken(value); } },
+        callback: (value: string) => { if (active) { clearTimeout(timer); setError(''); onToken(value); } },
+        'before-interactive-callback': () => clearTimeout(timer),
         'expired-callback': () => fail('Verifikasi kedaluwarsa. Silakan ulangi.'),
         'timeout-callback': () => fail('Waktu verifikasi habis.'),
         'error-callback': () => fail(),
@@ -63,6 +67,7 @@ function Turnstile({ action, onToken }: { action: Action; onToken: (token: strin
     }).catch(() => fail());
     return () => {
       active = false;
+      clearTimeout(timer);
       if (id !== undefined) window.turnstile?.remove(id);
     };
   }, [action, onToken, retry]);
