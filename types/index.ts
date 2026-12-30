@@ -6,6 +6,7 @@ export type UserTier = 'public' | 'member' | 'vip' | 'reseller';
 
 export interface StandardResponse<T = unknown> {
   success: boolean;
+  field?: string;
   message: string;
   data?: T;
   meta?: { total?: number; page?: number; limit?: number };

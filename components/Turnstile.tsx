@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Action = 'register' | 'login' | 'checkout' | 'deposit' | 'api_key' | 'email_send' | 'email_verify';
 interface Widget {
@@ -33,10 +33,9 @@ function loadWidget() {
 
 const sitekey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
-function Turnstile({ action, onToken }: { action: Action; onToken: (token: string) => void }) {
+function Turnstile({ action, onToken, reset }: { action: Action; reset: () => void; onToken: (token: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!sitekey) return;
@@ -59,7 +58,7 @@ function Turnstile({ action, onToken }: { action: Action; onToken: (token: strin
         retry: 'never', 'refresh-expired': 'never',
         callback: (value: string) => { if (active) { clearTimeout(timer); setError(''); onToken(value); } },
         'before-interactive-callback': () => clearTimeout(timer),
-        'expired-callback': () => fail('Verifikasi kedaluwarsa. Silakan ulangi.'),
+        'expired-callback': () => fail('Verifikasi keamanan kedaluwarsa. Silakan ulangi.'),
         'timeout-callback': () => fail('Waktu verifikasi habis.'),
         'error-callback': () => fail(),
       });
@@ -70,32 +69,48 @@ function Turnstile({ action, onToken }: { action: Action; onToken: (token: strin
       clearTimeout(timer);
       if (id !== undefined) window.turnstile?.remove(id);
     };
-  }, [action, onToken, retry]);
+  }, [action, onToken]);
 
   if (!sitekey) return <p role="alert" className="text-sm text-amber-500">Verifikasi belum tersedia. Silakan kembali nanti.</p>;
   return <div className="min-w-0 space-y-2 text-sm" aria-label="Verifikasi keamanan">
     {loading && <p role="status">Memuat verifikasi keamanan…</p>}
-    <div ref={ref} />
+    <div ref={ref} hidden={!!error} />
     {error && <p role="alert" className="text-amber-500">{error}{' '}
-      <button type="button" className="underline font-bold" onClick={() => {
-        setError(''); setLoading(true); setRetry(n => n + 1);
-      }}>Coba lagi</button>
+      <button type="button" className="underline font-bold" onClick={reset}>Coba lagi</button>
     </p>}
   </div>;
 }
 
 // Consume synchronously, even before React commits a disabled button.
 export function useChallenge(action: Action) {
-  const [value, setValue] = useState('');
+  const [ready, setReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const busy = useRef(false);
-  const reset = () => { setValue(''); setAttempt(n => n + 1); };
-  const submit = async <T,>(operation: (token: string) => Promise<T>) => {
-    if (!value || busy.current) return;
-    busy.current = true;
-    try { return await operation(value); }
-    finally { reset(); busy.current = false; }
+  const current = useRef({ attempt: 0, token: '', busy: false });
+  const onToken = useCallback((token: string) => {
+    const state = current.current;
+    if (attempt !== state.attempt || state.busy) return;
+    state.token = token;
+    setReady(Boolean(token));
+  }, [attempt]);
+  const reset = () => {
+    if (current.current.busy) return;
+    current.current.token = '';
+    setReady(false);
+    setAttempt(++current.current.attempt);
   };
-  return { ready: Boolean(value), reset, submit,
-    widget: <Turnstile key={action + attempt} action={action} onToken={setValue} /> };
+  const submit = async <T,>(operation: (token: string) => Promise<T>) => {
+    const state = current.current;
+    if (attempt !== state.attempt || !state.token || state.busy) return;
+    const token = state.token;
+    state.token = '';
+    state.busy = true;
+    setReady(false);
+    try { return await operation(token); }
+    finally {
+      state.busy = false;
+      if (state.attempt === attempt) reset();
+    }
+  };
+  return { ready, reset, submit,
+    widget: <Turnstile key={action + attempt} action={action} onToken={onToken} reset={reset} /> };
 }

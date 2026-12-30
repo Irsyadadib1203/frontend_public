@@ -43,7 +43,7 @@ export function sanitizeInput(input: string): string {
 }
 
 const authSuccess = new Map([
-  ['/auth/register', 'Permintaan pendaftaran diterima. Silakan masuk dengan email dan kata sandi Anda. Jika sudah punya akun, gunakan kata sandi sebelumnya.'],
+  ['/auth/register', 'Pendaftaran berhasil! Silakan masuk menggunakan akun Anda.'],
   ['/auth/login', 'Berhasil masuk. Selamat datang kembali.'],
   ['/member/email/send', 'Periksa kotak masuk dan folder spam. Kode berlaku selama 10 menit.'],
   ['/member/email/verify', 'Email berhasil diverifikasi.'],
@@ -57,31 +57,38 @@ async function authResponse<T>(endpoint: string, res: Response): Promise<Standar
   const send = endpoint === '/member/email/send';
   const invalid = 'Respons layanan tidak dapat dibaca. Silakan muat ulang halaman dan coba lagi.';
 
-  if (res.status === 429) {
-    const seconds = res.headers.get('Retry-After')?.trim();
-    return fail('Terlalu banyak percobaan. ' + (seconds && /^[1-9]\d{0,5}$/.test(seconds)
-      ? `Coba lagi dalam ${seconds} detik.` : 'Silakan tunggu sebelum mencoba lagi.'));
+  if (res.status === 429 || body?.code === 'rate_limited') {
+    return fail('Terlalu banyak percobaan. Silakan tunggu dan coba kembali.');
   }
-  if (res.status === 401) {
-    if (!login) return fail('Sesi berakhir. Silakan masuk kembali.');
-    if (typeof body?.message === 'string' && body.message.startsWith('IP Anda sedang diblokir sementara')) {
-      return fail('Terlalu banyak percobaan masuk. Tunggu beberapa menit dan coba lagi.');
-    }
-    return fail('Email atau kata sandi salah. Periksa kembali keduanya, lalu coba lagi.');
+  if (res.status === 401) return fail(login ? 'Email atau kata sandi salah.' : 'Sesi berakhir. Silakan masuk kembali.');
+  if (body?.code === 'turnstile') {
+    const error = fail('Verifikasi keamanan gagal. Silakan coba kembali.');
+    return send || endpoint === '/member/email/verify' ? { ...error, field: 'turnstile' } : error;
   }
   if (res.status === 403) return fail('Akses ditolak. Muat ulang halaman dan ulangi verifikasi keamanan.');
-  if (body?.code === 'turnstile' || body?.message === 'verifikasi gagal atau kedaluwarsa, silakan ulangi' ||
-      body?.message === 'verifikasi sementara tidak tersedia') {
-    return fail(res.status === 503 ? 'Verifikasi keamanan belum tersedia. Coba lagi nanti.'
-      : 'Verifikasi keamanan gagal atau kedaluwarsa. Silakan ulangi verifikasi.');
-  }
-  if (res.status >= 500) {
-    return fail(send ? 'Kode verifikasi belum dapat dikirim. Silakan coba lagi nanti.'
-      : 'Layanan sedang mengalami gangguan. Silakan coba lagi nanti.');
+  if (res.status >= 500) return fail(send ? 'Kode verifikasi belum dapat dikirim. Silakan coba lagi nanti.'
+    : 'Terjadi gangguan sistem. Silakan coba kembali.');
+  if (endpoint === '/auth/register') {
+    if (res.status === 409 && body?.code === 'email_taken') {
+      return { ...fail('Email ini sudah terdaftar. Silakan masuk menggunakan akun Anda.'), field: 'email' };
+    }
+    if (res.status === 400) {
+      switch (body?.code) {
+        case 'invalid_email': return { ...fail('Masukkan alamat email yang valid.'), field: 'email' };
+        case 'invalid_name': return { ...fail('Masukkan nama lengkap, maksimal 100 byte.'), field: 'name' };
+        case 'invalid_phone': return { ...fail('Masukkan nomor telepon yang valid.'), field: 'phone' };
+        case 'invalid_password': return { ...fail('Gunakan minimal 8 karakter dan maksimal 72 byte.'), field: 'password' };
+      }
+    }
+    if (res.ok && res.status !== 201) return fail(invalid);
   }
   if (!body || typeof body.success !== 'boolean') return fail(invalid);
   if (!res.ok || !body.success) {
-    if (endpoint === '/member/email/verify') return fail('Kode salah atau kedaluwarsa. Periksa kode atau minta kode baru.');
+    if (endpoint === '/member/email/verify') {
+      return res.status === 400
+        ? { ...fail('Kode salah atau kedaluwarsa. Periksa kode dari email atau minta kode baru.'), field: 'otp' }
+        : fail(invalid);
+    }
     if (send) return fail('Permintaan kode gagal. Silakan coba lagi.');
     return fail(login ? 'Periksa format email dan kata sandi Anda.'
       : 'Periksa nama, alamat email, nomor telepon, dan kata sandi Anda.');
@@ -116,7 +123,7 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
 
     if (res.status === 401) {
       // Clear token if unauthorized on auth-required endpoints
-      if (endpoint.includes('/member') || endpoint.includes('/auth/me')) {
+      if (token === getToken() && (endpoint.includes('/member') || endpoint.includes('/auth/me'))) {
         removeToken();
       }
     }
@@ -136,7 +143,7 @@ async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): Promise
   } catch {
     return {
       success: false,
-      message: auth ? 'Koneksi terputus atau waktu tunggu habis. Periksa koneksi Anda dan coba lagi.'
+      message: auth ? 'Koneksi bermasalah. Periksa koneksi internet Anda.'
         : 'Koneksi terputus. Periksa riwayat dan coba lagi dengan data yang sama.',
     };
   } finally {
@@ -157,7 +164,7 @@ export async function fetchPublicGames(withPrices = false): Promise<Game[]> {
 export async function fetchGameBySlug(slug: string): Promise<Game | null> {
   const sanitizedSlug = encodeURIComponent(slug.trim());
   const res = await fetchAPI<Game>(`/games/${sanitizedSlug}`);
-  return res.success && res.data ? res.data : null;
+  return res.success && res.data && Number.isInteger(res.data.id) ? res.data : null;
 }
 
 export async function fetchNominalsByGame(gameId: number): Promise<Nominal[]> {
@@ -278,7 +285,7 @@ export async function loginUser(email: string, password: string, challenge: stri
 }
 
 export async function fetchUserProfile(): Promise<User | null> {
-  const res = await fetchAPI<User>('/auth/me');
+  const res = await fetchAPI<User>('/auth/me', { cache: 'no-store' });
   return res.success && res.data ? res.data : null;
 }
 

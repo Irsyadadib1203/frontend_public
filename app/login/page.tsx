@@ -19,16 +19,20 @@ export default function LoginPage() {
   const challenge = useChallenge('login');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
+  const [invalidField, setInvalidField] = useState('');
   const [error, setError] = useState('');
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting || authLoading || !challenge.ready) return;
-    const invalid = (message: string) => {
+    const invalid = (field: string, message: string) => {
+      setInvalidField(field);
+      document.getElementById(field)?.focus();
       setError(message);
       challenge.reset();
     };
-    if (!email.trim() || !password) return invalid('Masukkan email dan kata sandi.');
-    if (!e.currentTarget.checkValidity()) return invalid('Masukkan alamat email yang valid.');
+    if (!email.trim() || !e.currentTarget.querySelector<HTMLInputElement>('#login-email')?.validity.valid) return invalid('login-email', 'Masukkan alamat email yang valid.');
+    if (!password) return invalid('login-password', 'Masukkan kata sandi Anda.');
+    setInvalidField('');
 
     setError('');
     setSubmitting(true);
@@ -73,37 +77,43 @@ export default function LoginPage() {
 
             <form noValidate onSubmit={handleSubmit} className="space-y-4 pt-2">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1.5">Alamat Email</label>
+                <label htmlFor="login-email" className="block text-xs font-bold text-foreground mb-1.5">Alamat Email</label>
                 <div className="relative">
                   <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <input
-                    type="email"
+                    type="email" id="login-email" aria-invalid={invalidField === 'login-email'}
+                    aria-describedby={invalidField === 'login-email' ? 'login-validation' : undefined}
                     placeholder="nama@email.com"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
                     className="w-full bg-muted/50 border border-border/60 rounded-xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                   />
                 </div>
+                {invalidField === 'login-email' && <p id="login-validation" role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1.5">Password</label>
+                <label htmlFor="login-password" className="block text-xs font-bold text-foreground mb-1.5">Kata sandi</label>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <input
-                    type="password"
+                    type="password" id="login-password" aria-invalid={invalidField === 'login-password'}
+                    aria-describedby={invalidField === 'login-password' ? 'login-validation' : undefined}
                     placeholder="••••••••"
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     className="w-full bg-muted/50 border border-border/60 rounded-xl pl-10 pr-4 py-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                   />
                 </div>
+                {invalidField === 'login-password' && <p id="login-validation" role="alert" className="mt-1 text-sm text-destructive">{error}</p>}
               </div>
 
               {!error && registrationNotice && <p role="status" className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">{registrationNotice}</p>}
-              {error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">{error}</p>}
+              {!invalidField && error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">{error}</p>}
               {challenge.widget}
               <button
                 type="submit"
